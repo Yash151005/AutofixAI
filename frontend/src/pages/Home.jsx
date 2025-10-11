@@ -142,7 +142,7 @@ const Home = () => {
             </div>
           </div>
           <p className="text-gray-500 text-xs mt-4">
-            © 2024 AutoFix AI. Professional Vehicle Damage Assessment.
+            © 2024 AutoFix AI.
           </p>
         </div>
       </div>

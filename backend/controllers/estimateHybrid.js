@@ -3,6 +3,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { calculateCost } = require('./costController');
 
 const PROVIDERS = {
   OPENAI: 'openai',
@@ -137,9 +138,11 @@ exports.estimateCost = async (req, res) => {
       const uniqueParts = [...new Set(detectedParts.map(p => p.toLowerCase()))];
       const breakdown = uniqueParts.map(p => {
         const rec = base.parts[p] || base.defaults;
-        return { part: p, cost: rec.avg };
+        return { part: p, cost: rec.avg, thirdParty: rec.aftermarket ?? rec.avg, oem: rec.oem ?? rec.avg };
       });
       const totalHeuristic = breakdown.reduce((s, b) => s + (b.cost || 0), 0);
+      const totalThirdParty = breakdown.reduce((s, b) => s + (b.thirdParty || 0), 0);
+      const totalOEM = breakdown.reduce((s, b) => s + (b.oem || 0), 0);
       attempts.push({ provider: 'local', ok: true, heuristic: true, baselineVersion: base.version });
       return res.json({
         provider: 'local',
@@ -148,6 +151,11 @@ exports.estimateCost = async (req, res) => {
         baselineVersion: base.version,
         costBreakdown: breakdown,
         totalCost: totalHeuristic,
+        dualBreakdown: {
+          parts: breakdown.map(({ part, thirdParty, oem }) => ({ part, thirdParty, oem })),
+          totalThirdParty,
+          totalOEM
+        },
         normalization: []
       });
     }
@@ -177,25 +185,31 @@ exports.estimateCost = async (req, res) => {
           cost = rec.avg;
         }
       }
-      return { part, cost };
+      
+      // Dual pricing using baseline ranges
+      const thirdParty = rec?.aftermarket ?? cost; // prefer baseline aftermarket
+      const oem = rec?.oem ?? Math.max(cost, rec?.avg ?? cost);
+      return { part, cost, thirdParty, oem };
     });
 
-  // Add any detected parts missing from AI output using baseline averages
-  // detectedParts already destructured at start of handler
+    // Add any detected parts missing from AI output using baseline averages
+    // detectedParts already destructured at start of handler
     if (Array.isArray(detectedParts)) {
       const existing = new Set(costBreakdown.map(c => c.part.toLowerCase()));
       detectedParts.forEach(p => {
         const key = p.toLowerCase();
         if (!existing.has(key)) {
           const rec = base.parts[key] || base.defaults;
-            costBreakdown.push({ part: key, cost: rec.avg });
-            normalization.push({ part: key, original: null, adjusted: rec.avg, min: rec.min, max: rec.max, added: true });
+          costBreakdown.push({ part: key, cost: rec.avg, thirdParty: rec.aftermarket ?? rec.avg, oem: rec.oem ?? rec.avg });
+          normalization.push({ part: key, original: null, adjusted: rec.avg, min: rec.min, max: rec.max, added: true });
         }
       });
     }
 
-    // Recompute total
+    // Recompute totals (legacy totalCost remains sum of normalized 'cost')
     const total = costBreakdown.reduce((s, c) => s + (typeof c.cost === 'number' ? c.cost : 0), 0);
+    const totalThirdParty = costBreakdown.reduce((s, c) => s + (typeof c.thirdParty === 'number' ? c.thirdParty : 0), 0);
+    const totalOEM = costBreakdown.reduce((s, c) => s + (typeof c.oem === 'number' ? c.oem : 0), 0);
 
     return res.json({
       provider: result.provider,
@@ -204,6 +218,11 @@ exports.estimateCost = async (req, res) => {
       baselineVersion: base.version,
       costBreakdown,
       totalCost: total,
+      dualBreakdown: {
+        parts: costBreakdown.map(({ part, thirdParty, oem }) => ({ part, thirdParty, oem })),
+        totalThirdParty,
+        totalOEM
+      },
       normalization
     });
   } catch (err) {

@@ -167,6 +167,80 @@ export const createCarImageFormData = (imageFile, carInfo) => {
   return formData;
 };
 
+/**
+ * Send a message to the chatbot
+ * @param {string} question - The user's question
+ * @param {Object} context - Optional context (carInfo, detectedParts, etc.)
+ * @returns {Promise<Object>} Response data with answer and sources
+ */
+export const sendChatMessage = async (question, context = null) => {
+  try {
+    const response = await apiClient.post('/api/chat', {
+      question,
+      context
+    });
+    return response.data;
+  } catch (error) {
+    console.error('Chat API error:', error);
+    throw new Error(error.response?.data?.message || 'Failed to send chat message');
+  }
+};
+
+/**
+ * Get report history
+ * @returns {Promise<Object>} Response data with reports array and total count
+ */
+export const getReportHistory = async () => {
+  try {
+    const response = await apiClient.get('/api/history');
+    return response.data;
+  } catch (error) {
+    console.error('History API error:', error);
+    throw new Error(error.response?.data?.message || 'Failed to fetch report history');
+  }
+};
+
+/**
+ * Download a report by ID
+ * @param {string} reportId - The report ID to download
+ * @returns {Promise<void>} Initiates download
+ */
+export const downloadReport = async (reportId) => {
+  try {
+    const response = await apiClient.get(`/api/history/download/${reportId}`, {
+      responseType: 'blob'
+    });
+    
+    // Create blob URL and trigger download
+    const url = window.URL.createObjectURL(new Blob([response.data]));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `AutoFix-AI-Report-${reportId}.pdf`);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error('Download API error:', error);
+    throw new Error(error.response?.data?.message || 'Failed to download report');
+  }
+};
+
+/**
+ * Delete a report from history
+ * @param {string} reportId - The report ID to delete
+ * @returns {Promise<Object>} Response data
+ */
+export const deleteReport = async (reportId) => {
+  try {
+    const response = await apiClient.delete(`/api/history/${reportId}`);
+    return response.data;
+  } catch (error) {
+    console.error('Delete report API error:', error);
+    throw new Error(error.response?.data?.message || 'Failed to delete report');
+  }
+};
+
 // Export the configured axios instance for direct use if needed
 export { apiClient };
 
@@ -174,4 +248,8 @@ export default {
   uploadCarImage,
   estimateCost,
   createCarImageFormData,
+  sendChatMessage,
+  getReportHistory,
+  downloadReport,
+  deleteReport,
 };

@@ -11,10 +11,61 @@ const navigate = useNavigate();
     carImage: null,
     carName: '',
     model: '',
-    year: ''
+    year: '',
+    state: ''
   });
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({});
+  const [showCamera, setShowCamera] = useState(false);
+  const [stream, setStream] = useState(null);
+
+  // Camera functionality
+  const startCamera = async () => {
+    try {
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ 
+        video: { 
+          facingMode: 'environment', // Use back camera on mobile
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        } 
+      });
+      setStream(mediaStream);
+      setShowCamera(true);
+    } catch (error) {
+      console.error('Error accessing camera:', error);
+      setErrors(prev => ({
+        ...prev,
+        camera: 'Unable to access camera. Please check permissions.'
+      }));
+    }
+  };
+
+  const stopCamera = () => {
+    if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      setStream(null);
+    }
+    setShowCamera(false);
+  };
+
+  const capturePhoto = () => {
+    const video = document.getElementById('cameraVideo');
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    context.drawImage(video, 0, 0);
+    
+    canvas.toBlob(blob => {
+      const file = new File([blob], 'camera-capture.jpg', { type: 'image/jpeg' });
+      setFormData(prev => ({
+        ...prev,
+        carImage: file
+      }));
+      stopCamera();
+    });
+  };
 
   const handleInputChange = (e) => {
     const { name, value, files } = e.target;
@@ -96,6 +147,9 @@ realFormData.append('image', formData.carImage);
 realFormData.append('name', formData.carName);
 realFormData.append('model', formData.model);
 realFormData.append('year', formData.year);
+if (formData.state) {
+  realFormData.append('state', formData.state);
+}
 
 // 1️⃣ Upload the image first
 const uploadResponse = await uploadCarImage(realFormData);
@@ -111,15 +165,16 @@ if (!detectedParts || detectedParts.length === 0) {
   return;
 }
 
-// 3️⃣ Get cost estimation
+// 3️⃣ Get cost estimation with state-based pricing
 const costResponse = await estimateCost({
   carName: carInfo.name,
   carModel: carInfo.model,
   carYear: carInfo.year,
-  detectedParts: detectedParts
+  detectedParts: detectedParts,
+  state: formData.state
 });
 
-// 4️⃣ Navigate to results page with all data
+// 4️⃣ Navigate to results page with all data including dual pricing and repair analysis
 navigate('/result', { 
   state: { 
     carInfo: carInfo,
@@ -128,9 +183,17 @@ navigate('/result', {
     confidenceUsed: detectionResponse.confidence_used,
     costBreakdown: costResponse.costBreakdown,
     totalCost: costResponse.totalCost,
+    pricingTable: costResponse.pricingTable,
+    totalOEMCost: costResponse.totalOEMCost,
+    totalAftermarketCost: costResponse.totalAftermarketCost,
+    currency: costResponse.currency,
+    state: formData.state,
     provider: costResponse.provider,
     attempts: costResponse.attempts,
-    reportUrl: costResponse.reportUrl
+    reportUrl: costResponse.reportUrl,
+    repairAnalysis: costResponse.repairAnalysis,
+    nearestServiceCenters: costResponse.nearestServiceCenters,
+    estimatedRepairTime: costResponse.estimatedRepairTime
   } 
 });
 
@@ -259,11 +322,72 @@ navigate('/result', {
                       {errors.carImage}
                     </p>
                   )}
+
+                  {/* Camera Option */}
+                  <div className="mt-4">
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={startCamera}
+                        className="inline-flex items-center px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white font-semibold rounded-xl shadow-lg transform hover:scale-105 transition-all duration-200"
+                      >
+                        <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                        📱 Use Camera
+                      </button>
+                    </div>
+                    {errors.camera && (
+                      <p className="mt-2 text-red-400 text-sm text-center">{errors.camera}</p>
+                    )}
+                  </div>
                 </div>
+
+                {/* Camera Modal */}
+                {showCamera && (
+                  <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+                    <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 max-w-md w-full">
+                      <div className="text-center mb-4">
+                        <h3 className="text-xl font-bold text-white mb-2">📷 Take a Photo</h3>
+                        <p className="text-gray-300 text-sm">Position your car in the frame and capture</p>
+                      </div>
+                      
+                      <video
+                        id="cameraVideo"
+                        autoPlay
+                        playsInline
+                        ref={(video) => {
+                          if (video && stream) {
+                            video.srcObject = stream;
+                          }
+                        }}
+                        className="w-full rounded-xl mb-4"
+                      />
+                      
+                      <div className="flex justify-center space-x-4">
+                        <button
+                          type="button"
+                          onClick={capturePhoto}
+                          className="px-6 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg font-semibold transition-colors"
+                        >
+                          📸 Capture
+                        </button>
+                        <button
+                          type="button"
+                          onClick={stopCamera}
+                          className="px-6 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg font-semibold transition-colors"
+                        >
+                          ❌ Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Car Details Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 
                 {/* Car Name */}
                 <div className="space-y-3">
@@ -357,6 +481,55 @@ navigate('/result', {
                       {errors.year}
                     </p>
                   )}
+                </div>
+
+                {/* State/Location */}
+                <div className="space-y-3">
+                  <label htmlFor="state" className="block text-lg font-semibold text-white">
+                    📍 Location
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="state"
+                      name="state"
+                      value={formData.state}
+                      onChange={handleInputChange}
+                      className="w-full px-4 py-4 bg-white/10 backdrop-blur-sm border border-white/30 hover:border-white/50 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition-all duration-300"
+                    >
+                      <option value="" className="bg-gray-800 text-white">Select Location</option>
+                      <optgroup label="Tier 1 Cities" className="bg-gray-800 text-white">
+                        <option value="delhi" className="bg-gray-800 text-white">Delhi</option>
+                        <option value="mumbai" className="bg-gray-800 text-white">Mumbai</option>
+                        <option value="bangalore" className="bg-gray-800 text-white">Bangalore</option>
+                        <option value="hyderabad" className="bg-gray-800 text-white">Hyderabad</option>
+                        <option value="pune" className="bg-gray-800 text-white">Pune</option>
+                        <option value="chennai" className="bg-gray-800 text-white">Chennai</option>
+                        <option value="kolkata" className="bg-gray-800 text-white">Kolkata</option>
+                        <option value="ahmedabad" className="bg-gray-800 text-white">Ahmedabad</option>
+                      </optgroup>
+                      <optgroup label="Tier 2 Cities" className="bg-gray-800 text-white">
+                        <option value="jaipur" className="bg-gray-800 text-white">Jaipur</option>
+                        <option value="lucknow" className="bg-gray-800 text-white">Lucknow</option>
+                        <option value="kanpur" className="bg-gray-800 text-white">Kanpur</option>
+                        <option value="nagpur" className="bg-gray-800 text-white">Nagpur</option>
+                        <option value="indore" className="bg-gray-800 text-white">Indore</option>
+                        <option value="bhopal" className="bg-gray-800 text-white">Bhopal</option>
+                        <option value="patna" className="bg-gray-800 text-white">Patna</option>
+                      </optgroup>
+                      <optgroup label="Other Cities" className="bg-gray-800 text-white">
+                        <option value="surat" className="bg-gray-800 text-white">Surat</option>
+                        <option value="agra" className="bg-gray-800 text-white">Agra</option>
+                        <option value="nashik" className="bg-gray-800 text-white">Nashik</option>
+                        <option value="rajkot" className="bg-gray-800 text-white">Rajkot</option>
+                        <option value="varanasi" className="bg-gray-800 text-white">Varanasi</option>
+                        <option value="default" className="bg-gray-800 text-white">Other</option>
+                      </optgroup>
+                    </select>
+                    <div className="absolute inset-y-0 right-8 flex items-center pr-3 pointer-events-none">
+                      <div className="w-2 h-2 bg-indigo-400 rounded-full animate-pulse"></div>
+                    </div>
+                  </div>
+                  <p className="text-gray-400 text-xs">Affects local pricing estimates</p>
                 </div>
               </div>
 
